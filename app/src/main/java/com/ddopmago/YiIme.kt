@@ -75,7 +75,7 @@ object YiIme {
             val o = JSONObject(sp!!.getString("u", "{}") ?: "{}")
             o.keys().forEach { user[it] = o.getInt(it) }
         } catch (_: Throwable) {}
-        try {   // 五笔（笔画码）：1 竖 2 横 3 \\ 4 / 5 弧
+        try {   // 五笔（笔画码）：直接使用横、竖、撇、捺、弧五种笔画名称
             val wa = org.json.JSONArray(ctx.assets.open("wubi.json").bufferedReader().use { it.readText() })
             wubi = (0 until wa.length()).map { val r = wa.getJSONArray(it); Pair(r.getString(1), r.getString(0)[0]) }.sortedBy { it.first }
         } catch (_: Throwable) {}
@@ -126,9 +126,9 @@ object YiIme {
         } catch (_: Throwable) { -1 }
     }
 
-    /** 五笔输入：笔画码（数字 1~5）→ 彝文字；先显示完全相同的，再显示以它开头的 */
+    /** 五笔输入：笔画名称序列（横、竖、撇、捺、弧）→ 彝文字；先显示完全相同的，再显示以它开头的 */
     fun wubiResult(buf: String): ImeResult {
-        val code = buf.filter { it in '1'..'5' }
+        val code = buf.filter { it in "横竖撇捺弧" }
         if (code.isEmpty()) return ImeResult(emptyList(), emptyList())
         val exact = wubi.filter { it.first == code }
         val pref = wubi.filter { it.first.length > code.length && it.first.startsWith(code) }.sortedBy { it.first.length }
