@@ -41,6 +41,24 @@ object YiIme {
     }
 
     private var wubi: List<Pair<String, Char>> = emptyList()
+    // Stroke lookup is independent of the asynchronously initialized pinyin lexicon.
+    @Volatile private var strokesLoaded = false
+    @Synchronized
+    fun loadStrokes(ctx: Context) {
+        if (strokesLoaded) return
+        val rows = org.json.JSONArray(ctx.assets.open("wubi.json").bufferedReader(Charsets.UTF_8).use { it.readText() })
+        val loaded = ArrayList<Pair<String, Char>>()
+        for (i in 0 until rows.length()) {
+            val row = rows.getJSONArray(i)
+            val code = row.getString(0).trim()
+            val glyph = row.getString(1)
+            if (code.isNotEmpty() && code.all { it in "横竖撇捺弧" } && glyph.length == 1 && glyph[0] in '\uA000'..'\uA48C') {
+                loaded.add(Pair(code, glyph[0]))
+            }
+        }
+        wubi = loaded
+        strokesLoaded = true
+    }
     private var lex: List<Entry> = emptyList()
     private var byLen: Array<List<Entry>> = Array(0) { emptyList() }
     private val charPack = HashMap<Char, Int>()
@@ -75,10 +93,7 @@ object YiIme {
             val o = JSONObject(sp!!.getString("u", "{}") ?: "{}")
             o.keys().forEach { user[it] = o.getInt(it) }
         } catch (_: Throwable) {}
-        try {   // 五笔（笔画码）：直接使用横、竖、撇、捺、弧五种笔画名称
-            val wa = org.json.JSONArray(ctx.assets.open("wubi.json").bufferedReader().use { it.readText() })
-            wubi = (0 until wa.length()).map { val r = wa.getJSONArray(it); Pair(r.getString(1), r.getString(0)[0]) }.sortedBy { it.first }
-        } catch (_: Throwable) {}
+        loadStrokes(ctx)
         for (c in 0xA000..0xA48C) { val ch = c.toChar(); Repo.rom(ch)?.let { r -> parseRom(r)?.let { charPack[ch] = it } } }
         val map = HashMap<String, Entry>()
         fun add(w: String, freq: Int) {
@@ -126,13 +141,44 @@ object YiIme {
         } catch (_: Throwable) { -1 }
     }
 
-    /** 五笔输入：笔画名称序列（横、竖、撇、捺、弧）→ 彝文字；先显示完全相同的，再显示以它开头的 */
+    /** 加权模糊笔画匹配：越靠前的输入笔画权重越高。 */
+    private fun strokeCost(input: String, candidate: String): Double {
+        // 对输入序列和候选字的各个前缀计算加权编辑距离。
+        // 第 i 笔权重为 1 / (1 + 0.35 * i)，i 从 0 开始。
+        val n = input.length
+        val m = candidate.length
+        val weights = DoubleArray(n + 1) { i -> 1.0 / (1.0 + 0.35 * i) }
+        var prev = DoubleArray(m + 1)
+        for (j in 1..m) prev[j] = prev[j - 1] + weights[0]
+        for (i in 1..n) {
+            val cur = DoubleArray(m + 1)
+            val w = weights[i - 1]
+            cur[0] = prev[0] + w
+            for (j in 1..m) {
+                val replace = prev[j - 1] + if (input[i - 1] == candidate[j - 1]) 0.0 else w
+                val delete = prev[j] + w
+                val insert = cur[j - 1] + weights[i]
+                cur[j] = minOf(replace, delete, insert)
+            }
+            prev = cur
+        }
+        // 未输入的尾部笔画只收取很小的补全代价，允许边输入边查字。
+        var best = Double.POSITIVE_INFINITY
+        for (j in 1..m) best = minOf(best, prev[j] + (m - j) * 0.01)
+        return best
+    }
+
+    /** 五笔：精确匹配优先，其余按加权模糊相似度排序。 */
     fun wubiResult(buf: String): ImeResult {
         val code = buf.filter { it in "横竖撇捺弧" }
         if (code.isEmpty()) return ImeResult(emptyList(), emptyList())
-        val exact = wubi.filter { it.first == code }
-        val pref = wubi.filter { it.first.length > code.length && it.first.startsWith(code) }.sortedBy { it.first.length }
-        return ImeResult(listOf(code), (exact + pref).take(60).map { Cand(it.second.toString(), 1, "", 0.0) })
+        val ranked = wubi.mapIndexed { index, entry ->
+            val cost = strokeCost(code, entry.first)
+            Triple(entry, cost, index)
+        }.sortedWith(compareBy<Triple<Pair<String, Char>, Double, Int>> { if (it.first.first == code) 0 else 1 }
+            .thenBy { it.second }.thenBy { it.third })
+        return ImeResult(listOf(code), ranked.distinctBy { it.first.second }
+            .map { Cand(it.first.second.toString(), code.length, "", -it.second) })
     }
 
     fun learn(word: String) {
