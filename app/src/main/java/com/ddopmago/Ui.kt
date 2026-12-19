@@ -3,6 +3,7 @@
 package com.ddopmago
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -12,6 +13,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.material3.Slider
@@ -222,7 +224,7 @@ fun AppKeyboard(
         Row(Modifier.fillMaxWidth().height(46.dp).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             when (mode) {
                 K_YI -> {
-                    Text(if (buf.isEmpty()) I18n.t(if (method == 1) "五笔：输入数字 1 竖 2 横 3 捺 4 撇 5 弧" else "输入拼音如 ne，或点「字表」") else ime.segs.joinToString(" ' ").ifEmpty { buf }, fontSize = 13.sp, color = Color.White, modifier = Modifier.padding(horizontal = 6.dp))
+                    Text(if (buf.isEmpty()) I18n.t(if (method == 1) "点击笔画图标输入：横、竖、撇、捺、弧" else "输入拼音如 ne，或点「字表」") else ime.segs.joinToString(" ' ").ifEmpty { buf }, fontSize = 13.sp, color = Color.White, modifier = Modifier.padding(horizontal = 6.dp))
                     ime.cands.forEach { c ->
                         Column(Modifier.clickable { onText(c.text); YiIme.learn(c.text); buf = c.rest }.padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(c.text, fontSize = 24.sp, color = Color.White, maxLines = 1, fontFamily = Fonts.family)
@@ -270,27 +272,55 @@ fun AppKeyboard(
                 query = clipQuery
             )
             8 -> StrokePanel(onText)
-            9 -> Column(Modifier.fillMaxWidth().height(216.dp).background(Color(0xE6FFFFFF)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            9 -> Column(Modifier.fillMaxWidth().height(216.dp).background(Color(0xE6FFFFFF)).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val yi = mode == K_YI
-                Button(onClick = { method = 0; panel = 0 }) { Text("拼音") }
-                Button(onClick = { method = 1; buf = ""; panel = 0 }, enabled = yi) { Text("五笔") }
-                Button(onClick = { panel = 7 }, enabled = yi) { Text("部首") }
-                Button(onClick = { panel = 8 }, enabled = yi) { Text("笔画") }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { method = 0; buf = ""; panel = 0 }, modifier = Modifier.weight(1f)) { Text("拼音") }
+                    Button(onClick = { method = 1; buf = ""; panel = 0 }, modifier = Modifier.weight(1f), enabled = yi) { Text("五笔（笔画）") }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { panel = 7 }, modifier = Modifier.weight(1f), enabled = yi) { Text("部首") }
+                    Button(onClick = { panel = 8 }, modifier = Modifier.weight(1f), enabled = yi) { Text("笔画检字") }
+                }
                 if (!yi) Text("部首、笔画输入只在彝文输入模式可用", fontSize = 12.sp, color = Color.Gray)
             }
             7 -> RadicalPanel(onText)
             4 -> ScratchPanel()
             5 -> CalcPanel(onText)
             else -> {
-                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    "1234567890".forEach { ch -> Key(ch.toString(), Modifier.weight(1f)) { if (mode == K_YI && method == 1 && ch in '1'..'5') buf += ch else if (mode == K_YI && method == 0 && buf.isNotEmpty() && ch in '1'..'3') buf += ch else onText(ch.toString()) } }
+                if (mode == K_YI && method == 1) {
+                    Row(Modifier.fillMaxWidth().height(62.dp).padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf(
+                            Triple("横", R.drawable.stroke_heng, "横"),
+                            Triple("竖", R.drawable.stroke_shu, "竖"),
+                            Triple("撇", R.drawable.stroke_pie, "撇"),
+                            Triple("捺", R.drawable.stroke_na, "捺"),
+                            Triple("弧", R.drawable.stroke_hu, "弧")
+                        ).forEach { (label, icon, code) ->
+                            Column(
+                                Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFFF7F1E8)).clickable { buf += code }
+                                    .padding(2.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Image(painterResource(icon), contentDescription = label, modifier = Modifier.weight(1f).fillMaxWidth())
+                                Text(label, fontSize = 10.sp, color = Color.Black)
+                            }
+                        }
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        "1234567890".forEach { ch -> Key(ch.toString(), Modifier.weight(1f)) { if (mode == K_YI && method == 0 && buf.isNotEmpty() && ch in '1'..'3') buf += ch else onText(ch.toString()) } }
+                    }
                 }
-                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                if (!(mode == K_YI && method == 1)) Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     "qwertyuiop".forEach { ch ->
                         val label = if (mode == K_ABC && shift) ch.uppercaseChar().toString() else ch.toString()
                         Key(label, Modifier.weight(1f)) { if (mode == K_ABC) onText(label) else if (!(mode == K_YI && method == 1)) buf += ch }
                     }
                 }
+                if (!(mode == K_YI && method == 1)) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp).padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     "asdfghjkl".forEach { ch ->
                         val label = if (mode == K_ABC && shift) ch.uppercaseChar().toString() else ch.toString()
@@ -305,6 +335,7 @@ fun AppKeyboard(
                     }
                     // 撇号：彝文输入模式下是隔字符（不输出），字母输入模式下输出 '
                     Key("'", Modifier.weight(1f)) { if (mode == K_ABC) onText("'") else if (buf.isNotEmpty() && !buf.endsWith("'")) buf += "'" }
+                }
                 }
             }
         }
